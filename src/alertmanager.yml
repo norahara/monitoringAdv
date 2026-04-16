@@ -1,0 +1,15 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: "telegram"
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 1h
+
+receivers:
+  - name: "telegram"
+    telegram_configs:
+      - bot_token: "8276936342:AAGHvMe_cyiMUTiaTl1SXh1aKSAOFS5sI8g"
+        chat_id: 7811393336
+        parse_mode: HTML

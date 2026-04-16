@@ -1,0 +1,218 @@
+version: '3'
+
+services:
+  database:
+    image: 192.168.56.10:5000/database:latest
+    container_name: database
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    networks:
+      - monitoring_net
+
+  gateway-service:
+    image: 192.168.56.10:5000/gateway:latest
+    container_name: gateway-service
+    ports:
+      - "8087:8087"
+    environment:
+      SESSION_SERVICE_HOST: session-service
+      SESSION_SERVICE_PORT: 8081
+
+      HOTEL_SERVICE_HOST: hotel-service
+      HOTEL_SERVICE_PORT: 8082
+
+      BOOKING_SERVICE_HOST: booking-service
+      BOOKING_SERVICE_PORT: 8083
+
+      LOYALTY_SERVICE_HOST: loyalty-service
+      LOYALTY_SERVICE_PORT: 8085
+
+      REPORT_SERVICE_HOST: report-service
+      REPORT_SERVICE_PORT: 8086
+    depends_on:
+      - session-service
+      - hotel-service
+      - booking-service
+      - loyalty-service
+      - report-service
+    networks:
+      - monitoring_net
+
+  booking-service:
+    image: 192.168.56.10:5000/booking:latest 
+    container_name: booking-service
+    environment:
+      POSTGRES_HOST: database
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: reservations_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+
+      RABBIT_MQ_QUEUE_NAME: booking_queue
+      RABBIT_M_Q_EXCHANGE: fanout.exchange
+      RABBIT_MQ_HOST: rabbitmq
+      RABBIT_MQ_PORT: 5672
+      RABBIT_MQ_USER: guest
+      RABBIT_MQ_PASSWORD: guest
+
+      HOTEL_SERVICE_HOST: hotel-service
+      HOTEL_SERVICE_PORT: 8082
+      PAYMENT_SERVICE_HOST: payment-service
+      PAYMENT_SERVICE_PORT: 8084
+      LOYALTY_SERVICE_HOST: loyalty-service
+      LOYALTY_SERVICE_PORT: 8085
+    deploy:
+      replicas: 2
+    depends_on:
+      - database
+      - rabbitmq
+      - hotel-service
+      - payment-service
+      - loyalty-service
+    networks:
+      - monitoring_net
+
+  hotel-service:
+    image: 192.168.56.10:5000/hotel:latest 
+    container_name: hotel-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/hotels_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    depends_on:
+      - database
+    networks:
+      - monitoring_net
+
+  loyalty-service:
+    image: 192.168.56.10:5000/loyalty:latest 
+    container_name: loyalty-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/balances_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    depends_on:
+      - database
+    networks:
+      - monitoring_net
+
+  payment-service:
+    image: 192.168.56.10:5000/payment:latest 
+    container_name: payment-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/payments_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    depends_on:
+      - database
+    networks:
+      - monitoring_net
+
+  report-service:
+    image: 192.168.56.10:5000/hotel:latest 
+    container_name: report-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/statistics_db
+      SERVER_PORT: 8086
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+
+      RABBIT_MQ_HOST: rabbitmq
+      RABBIT_MQ_PORT: 5672
+      RABBIT_MQ_USER: guest
+      RABBIT_MQ_PASSWORD: guest
+      RABBIT_MQ_QUEUE_NAME: report.queue
+      RABBIT_MQ_EXCHANGE: report.exchange
+    depends_on:
+      - database
+      - rabbitmq
+    networks:
+      - monitoring_net
+
+  session-service:
+    image: 192.168.56.10:5000/session:latest 
+    # build: ./services/session-service
+    container_name: session-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/users_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    depends_on:
+      - database
+    networks:
+      - monitoring_net
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    networks:
+      - monitoring_net
+
+  prometheus:
+    image: prom/prometheus:v2.49.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+    deploy:
+      placement:
+        constraints:
+          - node.role == manager
+    networks:
+      - monitoring_net
+
+  loki:
+    image: grafana/loki:2.9.4
+    ports:
+      - "3100:3100"
+    networks:
+      - monitoring_net
+
+  promtail:
+    image: grafana/promtail:2.9.4
+    volumes:
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ./promtail.yml:/etc/promtail/promtail.yml:ro
+    deploy:
+      mode: global
+    networks:
+      - monitoring_net
+
+  node_exporter:
+    image: prom/node-exporter:v1.7.0
+    deploy:
+      mode: global
+    networks:
+      - monitoring_net
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+    deploy:
+      mode: global
+    networks:
+      - monitoring_net
+
+  blackbox_exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    networks:
+      - monitoring_net
+
+networks:
+  monitoring_net:
+    driver: overlay

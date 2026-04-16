@@ -1,0 +1,168 @@
+version: '3'
+
+services:
+  database:
+    build: ./services/database
+    container_name: database
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./services/database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    networks:
+      - backend
+
+  gateway-service:
+    build: ./services/gateway-service
+    image: norahara/gateway
+    container_name: gateway-service
+    ports:
+      - "8087:8087"
+    environment:
+      SESSION_SERVICE_HOST: session-service
+      SESSION_SERVICE_PORT: 8081
+
+      HOTEL_SERVICE_HOST: hotel-service
+      HOTEL_SERVICE_PORT: 8082
+
+      BOOKING_SERVICE_HOST: booking-service
+      BOOKING_SERVICE_PORT: 8083
+
+      LOYALTY_SERVICE_HOST: loyalty-service
+      LOYALTY_SERVICE_PORT: 8085
+
+      REPORT_SERVICE_HOST: report-service
+      REPORT_SERVICE_PORT: 8086
+    depends_on:
+      - session-service
+      - hotel-service
+      - booking-service
+      - loyalty-service
+      - report-service
+    networks:
+      - backend
+
+  booking-service:
+    build: ./services/booking-service
+    image: norahara/booking
+    container_name: booking-service
+    environment:
+      POSTGRES_HOST: database
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: reservations_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+
+      RABBIT_MQ_QUEUE_NAME: booking_queue
+      RABBIT_M_Q_EXCHANGE: fanout.exchange
+      RABBIT_MQ_HOST: rabbitmq
+      RABBIT_MQ_PORT: 5672
+      RABBIT_MQ_USER: guest
+      RABBIT_MQ_PASSWORD: guest
+
+      HOTEL_SERVICE_HOST: hotel-service
+      HOTEL_SERVICE_PORT: 8082
+      PAYMENT_SERVICE_HOST: payment-service
+      PAYMENT_SERVICE_PORT: 8084
+      LOYALTY_SERVICE_HOST: loyalty-service
+      LOYALTY_SERVICE_PORT: 8085
+    depends_on:
+      - database
+      - rabbitmq
+      - hotel-service
+      - payment-service
+      - loyalty-service
+    networks:
+      - backend
+
+  hotel-service:
+    build: ./services/hotel-service
+    image: norahara/hotel
+    container_name: hotel-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/hotels_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    depends_on:
+      - database
+    networks:
+      - backend
+
+  loyalty-service:
+    build: ./services/loyalty-service
+    image: norahara/loyalty
+    container_name: loyalty-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/balances_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    depends_on:
+      - database
+    networks:
+      - backend
+
+  payment-service:
+    build: ./services/payment-service
+    image: norahara/payment
+    container_name: payment-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/payments_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    depends_on:
+      - database
+    networks:
+      - backend
+
+  report-service:
+    build: ./services/report-service
+    image: norahara/report
+    container_name: report-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/statistics_db
+      SERVER_PORT: 8086
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+
+      RABBIT_MQ_HOST: rabbitmq
+      RABBIT_MQ_PORT: 5672
+      RABBIT_MQ_USER: guest
+      RABBIT_MQ_PASSWORD: guest
+      RABBIT_MQ_QUEUE_NAME: report.queue
+      RABBIT_MQ_EXCHANGE: report.exchange
+    depends_on:
+      - database
+      - rabbitmq
+    networks:
+      - backend
+
+  session-service:
+    build: ./services/session-service
+    image: norahara/session
+    container_name: session-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database:5432/users_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    depends_on:
+      - database
+    networks:
+      - backend
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    networks:
+      - backend
+
+networks:
+  backend:
+    driver: bridge
